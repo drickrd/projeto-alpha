@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Projeto Alpha 90 dias</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{background:#0a0a0a;color:#f5f5f5;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;padding-bottom:110px}
+input{background:#1a1a1a;border:1px solid #2a2a2a;color:#fff;border-radius:8px;padding:8px;width:100%;text-align:center}
+input:focus{outline:2px solid #c6ff00}
+.acc{color:#c6ff00}.bgacc{background:#c6ff00;color:#0a0a0a}
+.flash{animation:fl .5s infinite alternate}
+@keyframes fl{from{background:#c6ff00;color:#000}to{background:#ef4444;color:#fff}}
+</style>
+</head>
+<body>
+<div class="max-w-xl mx-auto px-4 pt-4 flex gap-2"><button id="nt" onclick="setV('t')">Treino</button><button id="ns" onclick="setV('s')">Estatísticas</button></div>
+<div id="app" class="max-w-xl mx-auto p-4"></div>
+<div id="timer" class="fixed left-0 right-0 bottom-0 bg-neutral-900 border-t border-neutral-800" style="padding-bottom:env(safe-area-inset-bottom,0px)">
+  <div class="max-w-xl mx-auto p-3 flex items-center gap-2">
+    <div id="tdisp" class="text-2xl font-bold tabular-nums w-20 text-center rounded-lg py-1">0:00</div>
+    <button class="flex-1 py-2 rounded-lg bg-neutral-800 font-semibold" onclick="startT(60)">60s</button>
+    <button class="flex-1 py-2 rounded-lg bg-neutral-800 font-semibold" onclick="startT(90)">90s</button>
+    <button class="flex-1 py-2 rounded-lg bg-neutral-800 font-semibold" onclick="startT(120)">120s</button>
+    <button class="px-3 py-2 rounded-lg bg-neutral-800" onclick="stopT()">✕</button>
+  </div>
+</div>
+<script>
+const PLAN=[
+{t:"Perna A",s:"Foco Quadríceps",e:[["Agachamento Livre",4,"6-8"],["Leg Press 45°",4,"8-10"],["Cadeira Extensora",3,"10-12"],["Afundo",3,"10/perna"],["Agachamento Hack",3,"10-12"],["Panturrilha",5,"15"]]},
+{t:"Peito, Ombro & Bíceps",s:"Empurrar + bíceps + Corrida 1",r:["Z2"],e:[["Supino Reto",4,"6-8"],["Supino Inclinado Halter",4,"8-10"],["Crucifixo Reto Halter",3,"10-12"],["Desenvolvimento Halter",4,"8-10"],["Elevação Lateral",4,"10-12"],["Rosca Direta",4,"8-10"]]},
+{t:"Perna B",s:"Posterior & Glúteo",e:[["Stiff",4,"6-8"],["Mesa Flexora",4,"8-10"],["Cadeira Flexora",3,"10-12"],["Elevação Pélvica",3,"8-10"],["Cadeira Abdutora",3,"12-15"],["Panturrilha em Pé",5,"15"]]},
+{t:"Peito, Ombro & Tríceps",s:"Empurrar + tríceps + Corrida 2",r:["HIIT"],e:[["Supino Inclinado Barra",4,"6-8"],["Crossover",4,"10-12"],["Desenvolvimento Militar",3,"8-10"],["Elevação Lateral Cabo",4,"10-12"],["Tríceps Testa",4,"8-10"],["Tríceps Corda",3,"10-12"]]},
+{t:"Perna C",s:"Volume completo",e:[["Agachamento Búlgaro",3,"8-10"],["Leg Press",4,"10-12"],["Cadeira Extensora",3,"12"],["Cadeira Flexora",3,"12"],["Stiff Romeno Halter",3,"10-12"],["Panturrilha",4,"15"]]}
+];
+const KEY="treino:v1";
+let D={hist:{},cur:{},weeks:{},runs:{},rcur:{},names:{}};
+try{const r=localStorage.getItem(KEY);if(r)D=Object.assign(D,JSON.parse(r))}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(D))}catch(e){}};
+function wk(){const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7));return d.toLocaleDateString("sv")}
+let day=0;
+const last=(di)=>{const h=D.hist[di];return h&&h.length?h[h.length-1]:null};
+const maxKg=(a)=>Math.max(0,...a.filter(s=>s[2]).map(s=>+s[0]||0));
+function cur(di,i,n){D.cur[di]=D.cur[di]||{};D.cur[di][i]=D.cur[di][i]||Array.from({length:n},()=>["","",false]);return D.cur[di][i]}
+function prog(di,i,n){
+  const c=cur(di,i,n),l=last(di);
+  if(!c.some(s=>s[2]))return "";
+  if(!l||!l.ex[i])return '<span class="text-neutral-400">Primeiro registro deste exercício</span>';
+  const a=maxKg(c),b=maxKg(l.ex[i]);
+  if(a>b)return '<span class="acc">▲ Subiu a carga ('+b+' → '+a+' kg)</span>';
+  if(a===b)return '<span class="text-neutral-300">＝ Manteve a carga ('+a+' kg)</span>';
+  return '<span class="text-red-400">▼ Carga menor que a última ('+b+' → '+a+' kg)</span>';
+}
+function render(){if(view==='stats'){renderStats();return}
+  const done=D.weeks[wk()]||[];const rn=D.runs[wk()]||{};const nr=Object.keys(rn).length,tot=done.length+nr;
+  const p=PLAN[day],l=last(day);
+  let h='<h1 class="text-2xl font-extrabold tracking-tight">PROJETO <span class="acc">ALPHA 90 DIAS</span></h1>';
+  h+='<div class="mt-3 p-3 rounded-xl bg-neutral-900"><div class="flex justify-between text-sm text-neutral-400 mb-2"><span>Semana</span><span>'+tot+'/7 sessões · '+done.length+'/5 musc. · '+nr+'/2 corridas</span></div><div class="h-2 rounded bg-neutral-800 mb-3"><div class="h-2 rounded bgacc" style="width:'+Math.round(tot/7*100)+'%"></div></div><div class="flex gap-2">';
+  PLAN.forEach((x,i)=>{const ok=done.includes(i);h+='<button onclick="day='+i+';render()" class="flex-1 py-2 rounded-lg text-sm font-bold '+(i===day?'bgacc':ok?'bg-neutral-700 acc':'bg-neutral-800')+'">'+(ok?'✓':'D'+(i+1))+(PLAN[i].r?(rn[i]?'🏃✓':'🏃'):'')+'</button>'});
+  h+='</div><div class="text-xs text-neutral-500 mt-2">Sáb e Dom: 🛑 descanso total (regeneração muscular e SNC)</div></div>';
+  h+='<div class="mt-5"><div class="text-xs acc font-bold">DIA '+(day+1)+'</div><div class="text-xl font-bold">'+p.t+'</div><div class="text-sm text-neutral-400">'+p.s+(l?' · último treino: '+l.d:'')+'</div></div>';
+  p.e.forEach(([n,s,r],i)=>{
+    const c=cur(day,i,s),lx=l&&l.ex[i]||[];
+    h+='<div class="mt-3 p-3 rounded-xl bg-neutral-900"><div class="flex justify-between items-baseline">'+hd(i,n)+'<span class="text-sm text-neutral-400">'+s+'x'+r+'</span></div>';
+    h+='<div class="grid grid-cols-12 gap-2 text-xs text-neutral-500 mt-2 text-center"><span class="col-span-2">Série</span><span class="col-span-4">Kg</span><span class="col-span-4">Reps</span><span class="col-span-2"></span></div>';
+    c.forEach((x,k)=>{
+      h+='<div class="grid grid-cols-12 gap-2 items-center mt-1"><span class="col-span-2 text-center text-neutral-400">'+(k+1)+'</span>'+
+      '<input class="col-span-4" inputmode="decimal" placeholder="'+(lx[k]?lx[k][0]:'kg')+'" value="'+x[0]+'" oninput="upd('+i+','+k+',0,this.value)">'+
+      '<input class="col-span-4" inputmode="numeric" placeholder="'+(lx[k]?lx[k][1]:'reps')+'" value="'+x[1]+'" oninput="upd('+i+','+k+',1,this.value)">'+
+      '<button class="col-span-2 py-2 rounded-lg '+(x[2]?'bgacc font-bold':'bg-neutral-800')+'" onclick="chk('+i+','+k+')">✓</button></div>';
+    });
+    h+='<div class="text-sm mt-2">'+prog(day,i,s)+'</div></div>';
+  });
+  h+=runUI();h+='<button onclick="fin()" class="w-full mt-5 py-3 rounded-xl bgacc font-extrabold">Finalizar treino</button>';
+  document.getElementById("app").innerHTML=h;
+}
+function upd(i,k,j,v){cur(day,i,0)[k][j]=v;save()}
+function chk(i,k){const s=cur(day,i,0)[k];s[2]=!s[2];save();if(s[2])startT(90);else render();render()}
+function fin(){
+  const ex={};let any=false;
+  PLAN[day].e.forEach((e,i)=>{const c=cur(day,i,e[1]);if(c.some(s=>s[2]))any=true;ex[i]=c.map(s=>s.slice())});
+  if(!any){alert("Marque ao menos uma série com ✓.");return}
+  (D.hist[day]=D.hist[day]||[]).push({d:new Date().toLocaleDateString("pt-BR"),w:wk(),ex});
+  const w=wk();D.weeks[w]=D.weeks[w]||[];if(!D.weeks[w].includes(day))D.weeks[w].push(day);
+  D.cur[day]={};save();render();window.scrollTo(0,0);
+}
+function pace(km,min){km=parseFloat(km);min=parseFloat(min);if(!(km>0&&min>0))return "–";const p=min/km;let m=Math.floor(p),s=Math.round((p-m)*60);if(s===60){m++;s=0}return m+":"+String(s).padStart(2,"0")+" min/km"}
+function runUI(){
+  const p=PLAN[day];if(!p.r)return "";
+  const r=(D.runs[wk()]||{})[day];
+  const f=D.rcur[day]||(D.rcur[day]={km:"",min:"",type:p.r[0]});
+  const tb=t=>`<button onclick="rUp('type','${t}')" class="flex-1 py-2 rounded-lg font-bold ${f.type===t?'bgacc':'bg-neutral-800'}">${t==='Z2'?'Z2 (leve)':'HIIT'}</button>`;
+  return `<div class="mt-5 p-3 rounded-xl bg-neutral-900 border ${r?'border-lime-400':'border-neutral-800'}"><div class="flex justify-between"><b>🏃 Corrida ${day===1?1:2}</b><span class="text-sm acc">${r?'✓ registrada':''}</span></div><div class="text-sm text-neutral-400 mt-1">${day===1?'Zona 2 / rodagem leve · 20-30 min, pós-treino ou turno oposto':'Intervalado (HIIT) ou moderado · 20-30 min'}</div><div class="grid grid-cols-2 gap-2 mt-2"><input inputmode="decimal" placeholder="km" value="${f.km}" oninput="rUp('km',this.value)"><input inputmode="decimal" placeholder="min" value="${f.min}" oninput="rUp('min',this.value)"></div><div class="flex gap-2 mt-2">${tb('Z2')}${tb('HIIT')}</div><div class="flex justify-between items-center mt-2"><span>Pace: <b id="pace" class="acc">${pace(f.km,f.min)}</b></span><button onclick="rSave()" class="px-4 py-2 rounded-lg bgacc font-bold">Salvar corrida</button></div>${r?`<div class="text-xs text-neutral-400 mt-2">Salva: ${r.km} km · ${r.min} min · ${r.pace} · ${r.type}</div>`:''}</div>`;
+}
+function rUp(k,v){const f=D.rcur[day];f[k]=v;save();if(k==='type')render();else document.getElementById('pace').textContent=pace(f.km,f.min)}
+function rSave(){
+  const f=D.rcur[day];
+  if(!(parseFloat(f.km)>0&&parseFloat(f.min)>0)){alert("Informe distância e tempo.");return}
+  const w=wk();(D.runs[w]=D.runs[w]||{})[day]={km:f.km,min:f.min,type:f.type,pace:pace(f.km,f.min),d:new Date().toLocaleDateString("pt-BR")};
+  save();render();
+}
+let view='t',sw=null,WK=[];
+function updNav(){[['t','nt'],['s','ns']].forEach(([v,id])=>{document.getElementById(id).className='flex-1 py-2 rounded-lg font-bold '+((view==='t'?'t':'s')===v?'bgacc':'bg-neutral-800')})}
+function setV(v){view=v==='s'?'stats':'t';if(v==='s'&&!sw)sw=wk();updNav();render()}
+function eWk(e){if(e.w)return e.w;const [dd,mm,yy]=e.d.split('/').map(Number);const d=new Date(yy,mm-1,dd);d.setDate(d.getDate()-((d.getDay()+6)%7));return d.toLocaleDateString('sv')}
+function wStats(w){let ton=0,best={},days=new Set();Object.keys(D.hist).forEach(di=>D.hist[di].forEach(e=>{if(eWk(e)!==w)return;days.add(di);Object.keys(e.ex).forEach(i=>{const x=PLAN[di].e[i];if(!x)return;e.ex[i].forEach(s=>{if(!s[2])return;const kg=+s[0]||0,rp=+s[1]||0;ton+=kg*rp;const n=nm(di,i,x[0]);if(kg>(best[n]||0))best[n]=kg})})}));const r=Object.values(D.runs[w]||{});return {ton,best,gym:days.size,runs:r.length,km:r.reduce((a,x)=>a+(+x.km||0),0),mn:r.reduce((a,x)=>a+(+x.min||0),0)}}
+function sWk(d){const i=WK.indexOf(sw)+d;if(i>=0&&i<WK.length){sw=WK[i];renderStats()}}
+function renderStats(){
+  const cw=wk(),set=new Set([cw]);Object.keys(D.runs).forEach(w=>set.add(w));Object.keys(D.hist).forEach(di=>D.hist[di].forEach(e=>set.add(eWk(e))));WK=[...set].sort();if(!WK.includes(sw))sw=cw;
+  const ix=WK.indexOf(sw),S=wStats(sw),P=ix>0?wStats(WK[ix-1]):null,all=WK.map(wStats),mx=Math.max(1,...all.map(x=>x.ton));
+  const dl=(a,b)=>!b?`<span class='text-neutral-500'>—</span>`:a>b?`<span class='acc'>▲ ${((a-b)/b*100).toFixed(1)}%</span>`:a<b?`<span class='text-red-400'>▼ ${((b-a)/b*100).toFixed(1)}%</span>`:'＝';
+  const ad=Math.min(100,Math.round((S.gym+S.runs)/7*100)),card='mt-4 p-3 rounded-xl bg-neutral-900';
+  let pd='—';if(P&&P.km>0&&S.km>0){const a=S.mn/S.km,b=P.mn/P.km;pd=a<b?`<span class='acc'>▲ mais rápido</span>`:a>b?`<span class='text-red-400'>▼ mais lento</span>`:'＝'}
+  const rows=Object.keys(S.best).map(n=>`<tr class='border-t border-neutral-800'><td class='py-2'>${n}</td><td class='text-center'>${P&&P.best[n]?P.best[n]+' kg':'—'}</td><td class='text-center font-bold'>${S.best[n]} kg</td><td class='text-right'>${dl(S.best[n],P&&P.best[n])}</td></tr>`).join('');
+  const bars=all.map((x,i)=>`<div class='flex-1 flex flex-col items-center justify-end gap-1'><span class='text-[10px] text-neutral-400'>${Math.round(x.ton/100)/10}t</span><div class='w-full rounded-t ${i===ix?'bgacc':'bg-neutral-700'}' style='height:${Math.round(x.ton/mx*100)+3}px'></div><span class='text-[10px]'>S${i+1}</span></div>`).join('');
+  document.getElementById('app').innerHTML=`<div class='flex items-center justify-between'><button class='px-4 py-2 rounded-lg bg-neutral-800' onclick='sWk(-1)'>◀</button><b>Semana ${ix+1} <span class='text-sm text-neutral-400'>(${sw===cw?'atual':'início '+sw.slice(8)+'/'+sw.slice(5,7)})</span></b><button class='px-4 py-2 rounded-lg bg-neutral-800' onclick='sWk(1)'>▶</button></div>
+<div class='${card}'><div class='flex justify-between'><b>Aderência</b><span class='acc font-bold'>${ad}%</span></div><div class='h-2 rounded bg-neutral-800 my-2'><div class='h-2 rounded bgacc' style='width:${ad}%'></div></div><div class='text-sm text-neutral-400'>Musculação ${S.gym}/5 · Corridas ${S.runs}/2</div></div>
+<div class='${card}'><div class='flex justify-between'><b>Volume total de carga</b><span>${S.ton} kg ${dl(S.ton,P&&P.ton)}</span></div><div class='text-xs text-neutral-500'>Séries × reps × kg das séries concluídas</div><div class='flex gap-1 items-end mt-3' style='height:130px'>${bars}</div></div>
+<div class='${card}'><b>Carga máxima por exercício</b><table class='w-full text-sm mt-2'><tr class='text-neutral-500 text-xs'><td>Exercício</td><td class='text-center'>Sem ant.</td><td class='text-center'>Atual</td><td class='text-right'>Evolução</td></tr>${rows||`<tr><td colspan='4' class='py-2 text-neutral-500'>Sem treinos registrados nesta semana.</td></tr>`}</table></div>
+<div class='${card}'><b>🏃 Corrida</b><div class='text-sm mt-2'>Distância: ${S.km.toFixed(1)} km ${dl(S.km,P&&P.km)}</div><div class='text-sm'>Pace médio: ${pace(S.km,S.mn)} ${pd}</div></div>`;
+}
+updNav();
+let ed=-1;
+function nm(d,i,n){return (D.names[d]&&D.names[d][i])||n}
+function hd(i,n){const v=nm(day,i,n);if(ed===i)return '<input id="en" style="text-align:left;width:60%" value="'+v.replace(/"/g,'&quot;')+'" onkeydown="kd(event)" onblur="sn('+i+',this.value)">';return '<b>'+v+' <button onclick="ed1('+i+')" class="text-neutral-500 px-1">✎</button></b>'}
+function ed1(i){ed=i;render();const e=document.getElementById('en');if(e){e.focus();e.select()}}
+function kd(e){if(e.key==='Enter')e.target.blur()}
+function sn(i,v){if(ed!==i)return;const t=(v||'').trim();ed=-1;if(t){(D.names[day]=D.names[day]||{})[i]=t;save()}render()}
+let iv=null,rem=0;
+const disp=()=>{const e=document.getElementById("tdisp");e.textContent=Math.floor(rem/60)+":"+String(rem%60).padStart(2,"0")};
+function startT(s){stopT();rem=s;disp();iv=setInterval(()=>{rem--;disp();if(rem<=0){clearInterval(iv);iv=null;alarm()}},1000);render()}
+function stopT(){if(iv)clearInterval(iv);iv=null;rem=0;disp();const e=document.getElementById("tdisp");e.classList.remove("flash")}
+function alarm(){
+  const e=document.getElementById("tdisp");e.classList.add("flash");setTimeout(()=>e.classList.remove("flash"),5000);
+  try{navigator.vibrate&&navigator.vibrate([300,150,300])}catch(x){}
+  try{const a=new (window.AudioContext||window.webkitAudioContext)();[0,0.35,0.7].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.2,a.currentTime+t);o.start(a.currentTime+t);o.stop(a.currentTime+t+0.25)})}catch(x){}
+}
+render();
+</script>
+</body>
+</html>
